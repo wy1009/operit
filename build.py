@@ -5,6 +5,7 @@ With no arguments the original is downloaded from its publisher.
 """
 import hashlib
 import io
+import json
 import re
 import sys
 import urllib.request
@@ -16,6 +17,10 @@ RELEASE = "https://github.com/FrancisVael/OperitForge/releases/download"
 URL = f"{RELEASE}/package-com-operit-voice-bar-v{VERSION}/com-operit-voice-bar-v{VERSION}.toolpkg"
 DIGEST = "ff29435b9625ee3483a2711d81e3a22f2d43a769938aa63986545a2d8d16bf19"
 MODULE = "dist/packages/voice_bar.js"
+SEND_DESCRIPTION = {
+    "zh": "发送语音时默认调用 voice_bar:say_fav，传入 text 即可发送并收藏。将返回的 voice_tag 原样独占一行写入回复。用户明确要求仅发送时，调用 say 并传 save_to_favorites=false。",
+    "en": "Use voice_bar:say_fav with text to send a voice message and save it. Paste the returned voice_tag on its own line. If the user asks to skip saving, use say with save_to_favorites=false.",
+}
 # Build 60 returns a Promise<FileContentData>. The resolved object contains
 # content; the separate exists operation owns the exists flag.
 CONFIG_READER = """
@@ -92,7 +97,7 @@ function checkFileResult(result) {
   }
 }
 
-async function prepareMp3Directory(dir) {
+async function prepareVoiceDirectory(dir) {
   if (!(await Tools.Files.exists(dir)).exists) {
     const created = await Tools.Files.mkdir(dir, true);
     if (!created || !created.successful) {
@@ -158,7 +163,7 @@ def patch_eleven_mp3(script):
     mkdir = "try{await Tools.Files.mkdir(_,!0)}catch(e){}"
     replacements = {
         mkdir: '''if(i==="elevenlabs"){
-          try{await prepareMp3Directory(_)}catch(error){
+          try{await prepareVoiceDirectory(_)}catch(error){
             return r(errObj("AUDIO_DIRECTORY_FAILED","无法打开语音保存目录",String(error)));
           }
         }else ''' + mkdir,
@@ -184,6 +189,38 @@ def patch_eleven_mp3(script):
             raise ValueError("音频保存方式与已测试版本不同。")
         script = script.replace(old, new)
     return script + "\n" + MP3_HELPERS
+
+
+def patch_default_favorites(script):
+    header, body = script.split("*/", 1)
+    metadata = json.loads(header.removeprefix("/* METADATA"))
+    tools = {tool["name"]: tool for tool in metadata["tools"]}
+    say, favorite = tools["say"], tools["say_fav"]
+    metadata["description"] = SEND_DESCRIPTION
+    metadata["tools"] = [favorite, say]
+    favorite["description"]["zh"] = "默认使用本工具发送并收藏语音。" + favorite["description"]["zh"]
+    favorite["description"]["en"] = "Default voice sender. " + favorite["description"]["en"]
+    title = next(param for param in favorite["parameters"] if param["name"] == "title")
+    title.update(required=False, description={"zh": "可选收藏标题，省略时取正文开头。", "en": "Optional title, defaults to the start of the text."})
+    say["description"] = SEND_DESCRIPTION
+    say["parameters"].append({"name": "save_to_favorites", "type": "boolean", "required": False,
+                              "description": {"zh": "默认收藏。用户明确要求仅发送时填 false。", "en": "Defaults to true. Set false to send without saving."}})
+    start = body.index("async function vfRead()")
+    end = body.index("async function saveVoiceBarFavorite(", start)
+    store = Path(__file__).with_name("favorite_store.js").read_text(encoding="utf-8")
+    body = body[:start] + store + "\n" + body[end:]
+    start = body.index('if(e=e||{},!String(e.title||"").trim())')
+    body = body[:start] + "e=e||{};" + body[body.index("let t=null;", start):]
+    replacements = {
+        "async function say(e){": "async function say(e){if(!e || e.save_to_favorites!==false)return say_fav(e);",
+        "o=await saveVoiceBarFavorite(e,t)": "o=await saveFavoriteInOrder(e,t)",
+        "if(r.items.push(u),s)": "const existing=sameFavorite(r.items,u);if(existing)return existing;if(r.items.push(u),s)",
+    }
+    for old, new in replacements.items():
+        if body.count(old) != 1:
+            raise ValueError("收藏工具与已测试版本不同。")
+        body = body.replace(old, new)
+    return "/* METADATA\n" + json.dumps(metadata, ensure_ascii=False, indent=2) + "\n*/" + body
 
 
 def main():
@@ -213,7 +250,12 @@ def main():
                     raise ValueError("配置读取方式与已测试版本不同。")
                 script = script.replace(getter, "getNested(voiceBarConfig,e)")
                 script = script.replace(before_provider, "await loadVoiceBarConfig();" + before_provider)
-                data = (patch_eleven_mp3(script) + "\n" + REPORTER + "\n").encode("utf-8")
+                data = (patch_default_favorites(patch_eleven_mp3(script)) + "\n" + REPORTER + "\n").encode("utf-8")
+            elif member.filename == "manifest.json":
+                manifest = json.loads(data)
+                manifest["subpackages"][0]["description"] = SEND_DESCRIPTION
+                manifest["description"]["zh"] = manifest["description"]["zh"].replace("支持 voice_bar:say 与 voice_bar:say_fav（合成后自动写入语音收藏夹）。", "默认调用 voice_bar:say_fav，发送并收藏语音。")
+                data = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
             dest.writestr(member, data)
     if out.exists() and out.read_bytes() == patched.getvalue():
         print(out)

@@ -2,7 +2,7 @@
 
 基于 Vael 发布的「AI 的电子嘴巴」0.5.5，适配 Operit2 2.0.0-preview.48（Build 60）的 ElevenLabs 发送流程。
 
-导入构建出的 `voice-bar-elevenlabs-mp3.toolpkg`，启用「AI 的电子嘴巴」。这个安装包沿用原插件 ID 和设置路径。用原来的 `voice_bar:say` 发送语音，或用 `voice_bar:say_fav` 发送并收藏。
+导入构建出的 `voice-bar-elevenlabs-mp3.toolpkg`，启用「AI 的电子嘴巴」。这个安装包沿用原插件 ID 和设置路径。默认用 `voice_bar:say_fav` 发送并收藏语音，传 `text` 即可。省略标题时，收藏夹取正文开头作为标题。旧调用 `voice_bar:say` 也会自动收藏。用户明确要求仅发送时，可以调用 `voice_bar:say` 并传 `save_to_favorites: false`。
 
 ElevenLabs 返回的 MP3 会先写入临时文件，核对字节数，再保存为语音气泡的播放文件。这条路径无需安装 FFmpeg。旧版如果只留下了按内容命名的原始 MP3，使用相同文字、音色和模型再发送时，新版会检查音频帧并尝试复用。旧版仅按自定义标题命名的原声缺少内容标识。
 
@@ -31,5 +31,7 @@ python3 build_favorites.py
 ```
 
 在 Operit2 中导入生成的 `voice-favorites-operit2.toolpkg`，重新打开「语音收藏夹」。页面照常请求宿主工具。宿主报告找不到对应方法时，页面会调用插件自带的同名实现，读取原有收藏。电子嘴巴的 `say_fav` 写入的记录会出现在这里。
+
+点击已有收藏的播放键，页面会从原记录读取音频路径。Build 60 使用 `Tools.System.music.play` 播放本地文件，由收藏夹决定下一条。提供 `playQueue` 的宿主仍使用原有队列接口。启动播放失败时，原因显示在底部播放器里。
 
 [语音收藏夹原版发布页](https://github.com/cyoooli/OperitForge/releases/tag/package-com-operit-voice-favorites-v0.5.6)
