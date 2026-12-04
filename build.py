@@ -17,9 +17,10 @@ RELEASE = "https://github.com/FrancisVael/OperitForge/releases/download"
 URL = f"{RELEASE}/package-com-operit-voice-bar-v{VERSION}/com-operit-voice-bar-v{VERSION}.toolpkg"
 DIGEST = "ff29435b9625ee3483a2711d81e3a22f2d43a769938aa63986545a2d8d16bf19"
 MODULE = "dist/packages/voice_bar.js"
+BUBBLE = "dist/ui/voice_bubble.ui.js"
 SEND_DESCRIPTION = {
-    "zh": "发送语音时默认调用 voice_bar:say_fav，传入 text 即可发送并收藏。将返回的 voice_tag 原样独占一行写入回复。用户明确要求仅发送时，调用 say 并传 save_to_favorites=false。",
-    "en": "Use voice_bar:say_fav with text to send a voice message and save it. Paste the returned voice_tag on its own line. If the user asks to skip saving, use say with save_to_favorites=false.",
+    "zh": '发送并收藏语音用 voice_bar:say_fav。若本轮提供 package_proxy，调用它，参数示例 {"tool_name":"voice_bar:say_fav","params":{"text":"早上好。"}}。把 text 换成要说的话，params 是 JSON 对象。只在本次工具成功返回 voice_tag 后，才原样独占一行贴出。收到 execution_id 就用 package_wait 等结果。失败时如实说明。用户明确要求仅发送时用 say 并传 save_to_favorites=false。',
+    "en": 'Send and save speech with voice_bar:say_fav. When package_proxy is offered, call it with e.g. {"tool_name":"voice_bar:say_fav","params":{"text":"Good morning."}}. Replace text with the intended speech. params is a JSON object. Paste the exact voice_tag on its own line only after a successful result for this request. On execution_id use package_wait. Report failure if the call fails. For send-only requests use say with save_to_favorites=false.',
 }
 # Build 60 returns a Promise<FileContentData>. The resolved object contains
 # content; the separate exists operation owns the exists flag.
@@ -202,7 +203,8 @@ def patch_default_favorites(script):
     favorite["description"]["en"] = "Default voice sender. " + favorite["description"]["en"]
     title = next(param for param in favorite["parameters"] if param["name"] == "title")
     title.update(required=False, description={"zh": "可选收藏标题，省略时取正文开头。", "en": "Optional title, defaults to the start of the text."})
-    say["description"] = SEND_DESCRIPTION
+    say["description"] = {"zh": "兼容的语音发送工具，默认收藏。明确要求仅发送时传 save_to_favorites=false。",
+                          "en": "Compatible voice sender. Saves by default. Set save_to_favorites=false for send-only requests."}
     say["parameters"].append({"name": "save_to_favorites", "type": "boolean", "required": False,
                               "description": {"zh": "默认收藏。用户明确要求仅发送时填 false。", "en": "Defaults to true. Set false to send without saving."}})
     start = body.index("async function vfRead()")
@@ -221,6 +223,30 @@ def patch_default_favorites(script):
             raise ValueError("收藏工具与已测试版本不同。")
         body = body.replace(old, new)
     return "/* METADATA\n" + json.dumps(metadata, ensure_ascii=False, indent=2) + "\n*/" + body
+
+
+def patch_bubble(script):
+    # The tag is authored in the conversation. Only the media element knows
+    # whether its source loaded and what duration it can actually play.
+    replacements = {
+        'String(Math.round(t)),"&Prime;</div>"': '"…</div>"',
+        '"var TD=",t.toFixed(1),";",': '',
+        'd=a.duration||TD||1': 'd=a.duration||1',
+        '"else du.textContent=fmt(TD);}"': '''"else du.textContent='…';if(a.error)unavailable();}"''',
+        '''"function tg(){if(a.paused){"''': '''
+            "function unavailable(){setIcon(false);du.textContent='音频不可用';}",
+            "a.addEventListener('error',unavailable);upd();",
+            "function tg(){if(a.paused){if(a.error)a.load();"''',
+        'if(p&&p.then)p.then(function(){},function(){});':
+            "if(p&&p.catch)p.catch(function(e){if(e.name==='NotAllowedError')du.textContent='请点播放';else if(e.name!=='AbortError')unavailable();});",
+        'a.currentTime=rt*d;': 'if(isFinite(a.duration)&&a.duration>0)a.currentTime=rt*d;',
+    }
+    for old, new in replacements.items():
+        expected = 2 if old == 'd=a.duration||TD||1' else 1
+        if script.count(old) != expected:
+            raise ValueError("语音气泡与已验证版本不一致")
+        script = script.replace(old, new)
+    return script
 
 
 def main():
@@ -251,6 +277,8 @@ def main():
                 script = script.replace(getter, "getNested(voiceBarConfig,e)")
                 script = script.replace(before_provider, "await loadVoiceBarConfig();" + before_provider)
                 data = (patch_default_favorites(patch_eleven_mp3(script)) + "\n" + REPORTER + "\n").encode("utf-8")
+            elif member.filename == BUBBLE:
+                data = patch_bubble(data.decode("utf-8")).encode("utf-8")
             elif member.filename == "manifest.json":
                 manifest = json.loads(data)
                 manifest["subpackages"][0]["description"] = SEND_DESCRIPTION
