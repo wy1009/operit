@@ -1,0 +1,23 @@
+# Operit2 电子嘴巴 · ElevenLabs MP3 版
+
+基于 Vael 发布的「AI 的电子嘴巴」0.5.5，适配 Operit2 2.0.0-preview.48（Build 60）的 ElevenLabs 发送流程。
+
+导入构建出的 `voice-bar-elevenlabs-mp3.toolpkg`，启用「AI 的电子嘴巴」。这个安装包沿用原插件 ID 和设置路径。用原来的 `voice_bar:say` 发送语音，或用 `voice_bar:say_fav` 发送并收藏。
+
+ElevenLabs 返回的 MP3 会先写入临时文件，核对字节数，再保存为语音气泡的播放文件。这条路径无需安装 FFmpeg。旧版如果只留下了按内容命名的原始 MP3，使用相同文字、音色和模型再发送时，新版会检查音频帧并尝试复用。旧版仅按自定义标题命名的原声缺少内容标识。
+
+## 构建
+
+```sh
+python3 build.py
+```
+
+Python 标准库会从作者的 GitHub Release 获取指定版本，校验 SHA-256，然后在当前目录生成安装包。也可以从已下载的原版构建。
+
+```sh
+python3 build.py original.toolpkg voice-bar-elevenlabs-mp3.toolpkg
+```
+
+构建无需账号或 API key。手机上的 ElevenLabs 凭据继续由 Operit 管理。
+
+[Vael 的原版发布页](https://github.com/FrancisVael/OperitForge/releases/tag/package-com-operit-voice-bar-v0.5.5-four-provider-voice-library)
