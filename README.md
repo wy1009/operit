@@ -21,3 +21,15 @@ python3 build.py original.toolpkg voice-bar-elevenlabs-mp3.toolpkg
 构建无需账号或 API key。手机上的 ElevenLabs 凭据继续由 Operit 管理。
 
 [Vael 的原版发布页](https://github.com/FrancisVael/OperitForge/releases/tag/package-com-operit-voice-bar-v0.5.5-four-provider-voice-library)
+
+## 语音收藏夹
+
+侧栏里的「语音收藏夹」由三杯雾和林屿的独立插件提供。若列表显示 `Tool not found: voice_favorites:list_favorites`，可以用下面的命令构建收藏夹 0.5.6 的兼容版。
+
+```sh
+python3 build_favorites.py
+```
+
+在 Operit2 中导入生成的 `voice-favorites-operit2.toolpkg`，重新打开「语音收藏夹」。页面照常请求宿主工具。宿主报告找不到对应方法时，页面会调用插件自带的同名实现，读取原有收藏。电子嘴巴的 `say_fav` 写入的记录会出现在这里。
+
+[语音收藏夹原版发布页](https://github.com/cyoooli/OperitForge/releases/tag/package-com-operit-voice-favorites-v0.5.6)
